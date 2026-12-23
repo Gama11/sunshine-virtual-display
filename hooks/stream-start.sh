@@ -27,6 +27,7 @@ FALLBACK_HEIGHT=1080
 FALLBACK_FPS=60
 VNC_PASSWORD="sunshine"
 VNC_PORT=5905
+SCALE_RULES=()
 EXTRA_VM_KSCREEN=()
 # shellcheck source=/dev/null
 [ -f "$CONF" ] && source "$CONF"
@@ -100,6 +101,22 @@ kscreen-doctor "output.$NEWOUT.addCustomMode.${W}.${H}.${FPS_MHZ}.full" >>"$LOG"
 if   kscreen-doctor "output.$NEWOUT.mode.${W}x${H}@${FPS}" >>"$LOG" 2>&1; then log "mode -> ${W}x${H}@${FPS}"
 elif kscreen-doctor "output.$NEWOUT.mode.${W}x${H}"        >>"$LOG" 2>&1; then log "mode -> ${W}x${H} (default fps)"
 else log "mode set failed; keeping compositor default"; fi
+
+# --- scale by client resolution (SCALE_RULES) ----------------------------------
+# Always set explicitly: KWin remembers the last scale for this output name, so a
+# phone would otherwise inherit the TV's scale.
+if [ "${#SCALE_RULES[@]}" -gt 0 ]; then
+  short=$(( W < H ? W : H ))
+  scale=1; best=0
+  for rule in "${SCALE_RULES[@]}"; do
+    min="${rule%%:*}"
+    if [ "$short" -ge "$min" ] && [ "$min" -ge "$best" ]; then
+      best="$min"; scale="${rule#*:}"
+    fi
+  done
+  kscreen-doctor "output.$NEWOUT.scale.$scale" >>"$LOG" 2>&1 \
+    && log "scale -> $scale (short side ${short}px)" || log "WARN: scale $scale failed"
+fi
 
 # --- apply any user extras (e.g. HiDPI scaling) --------------------------------
 if [ "${#EXTRA_VM_KSCREEN[@]}" -gt 0 ]; then

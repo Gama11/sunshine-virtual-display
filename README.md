@@ -108,6 +108,16 @@ Set in `~/.config/sunshine/hooks/sunveil.conf` (or via `--coexist` at install):
 
 Changes take effect on the next stream — no restart needed.
 
+### Automatic scaling
+
+To get a larger UI on high-resolution clients (e.g. a 4K TV), set
+`SCALE_RULES` in the same file. Each rule is `MIN_SHORT_SIDE:SCALE`, matched
+against the client's shorter side:
+
+```bash
+SCALE_RULES=("1440:1.5" "2160:2")   # 1440p → 150%, 4K → 200%, everything else 100%
+```
+
 ---
 
 ## Truly headless: stream a PC that was never logged in
