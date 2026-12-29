@@ -91,6 +91,7 @@ say "Installing hooks into $HOOKDIR"
 mkdir -p "$HOOKDIR"
 install -m 0755 "$SCRIPT_DIR/hooks/stream-start.sh" "$HOOKDIR/stream-start.sh"
 install -m 0755 "$SCRIPT_DIR/hooks/stream-end.sh"   "$HOOKDIR/stream-end.sh"
+install -m 0644 "$SCRIPT_DIR/hooks/fix-windows.js"  "$HOOKDIR/fix-windows.js"
 
 # config: don't clobber an existing sunveil.conf (preserve user's tuning)
 if [ -f "$HOOKDIR/sunveil.conf" ]; then

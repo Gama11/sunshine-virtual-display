@@ -40,7 +40,7 @@ fi
 
 # --- remove the hook files (keep any hook.log the user might want) -------------
 if [ -d "$HOOKDIR" ]; then
-  rm -f "$HOOKDIR/stream-start.sh" "$HOOKDIR/stream-end.sh" "$HOOKDIR/sunveil.conf"
+  rm -f "$HOOKDIR/stream-start.sh" "$HOOKDIR/stream-end.sh" "$HOOKDIR/fix-windows.js" "$HOOKDIR/sunveil.conf"
   rm -rf "$HOOKDIR/state"
   say "Removed hook scripts (kept hook.log if present)."
 fi

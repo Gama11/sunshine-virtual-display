@@ -148,6 +148,17 @@ manual re-run of `stream-end.sh` will restore correctly.
 
 ---
 
+## Windows end up underneath the panel after a stream
+
+KWin can position windows on a re-enabled monitor before the panel has reserved
+its space ([505487](https://bugs.kde.org/show_bug.cgi?id=505487),
+[511071](https://bugs.kde.org/show_bug.cgi?id=511071)). `stream-end.sh` runs
+`fix-windows.js` in KWin about 2, 4 and 7 seconds after the monitors return to
+move overlapping windows back. Look for `window fix pass` in `hook.log`. Set
+`FIX_WINDOWS=false` in `sunveil.conf` to turn it off.
+
+---
+
 ## AV1 / encoder errors in the log
 
 ```

@@ -225,6 +225,7 @@ Files installed:
 ```
 ~/.config/sunshine/hooks/stream-start.sh     # the "do" hook
 ~/.config/sunshine/hooks/stream-end.sh       # the "undo" hook
+~/.config/sunshine/hooks/fix-windows.js      # moves windows out from under the panel
 ~/.config/sunshine/hooks/sunveil.conf        # your tunables
 ~/.config/sunshine/hooks/hook.log            # per-stream debug log
 ~/.config/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/sunveil.conf
