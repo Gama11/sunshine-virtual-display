@@ -133,18 +133,28 @@ created and works regardless. Ignore it.
 
 ## Physical monitors didn't come back after a stream
 
-The `stream-end.sh` hook restores them, but if Sunshine crashed mid-stream it
-may not have run. Recover manually (adjust connector names from `kscreen-doctor -o`):
+Sunshine only runs `stream-end.sh` when a session is *quit*. If the client just
+drops, `watchdog.sh` turns the monitors back on after `WATCHDOG_TIMEOUT` seconds
+(default 60) and keeps the session resumable. If Sunshine crashes, it cleans up
+within a few seconds. Look for `watch:` lines in `hook.log`.
+
+To restore them yourself, run this over SSH or from a keyboard shortcut:
 
 ```bash
-kscreen-doctor output.DP-1.enable output.DP-2.enable output.DP-3.enable
-kscreen-doctor output.DP-3.primary
-pkill -f 'krfb-virtualmonitor.*sunshine-vm'
+~/.config/sunshine/hooks/stream-end.sh
 ```
 
-The hook records your pre-stream state in
-`~/.config/sunshine/hooks/state/enabled_before` and `primary_before` — so even a
-manual re-run of `stream-end.sh` will restore correctly.
+Or force-close the app in Sunshine's web UI (`https://<pc-ip>:47990`) from another
+device. If neither works, enable the monitors by name over SSH:
+
+```bash
+export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland
+kscreen-doctor -o                      # lists the names
+kscreen-doctor output.DP-1.enable output.DP-2.enable
+```
+
+The recorded monitors are in `~/.config/sunshine/hooks/state/enabled_before` and
+`primary_before`. Reconnecting while the monitors are off keeps that record.
 
 ---
 

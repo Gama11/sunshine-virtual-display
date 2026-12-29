@@ -29,6 +29,7 @@ VNC_PASSWORD="sunshine"
 VNC_PORT=5905
 SCALE_RULES=()
 EXTRA_VM_KSCREEN=()
+WATCHDOG_TIMEOUT=60
 # shellcheck source=/dev/null
 [ -f "$CONF" ] && source "$CONF"
 
@@ -51,11 +52,30 @@ FPS="${SUNSHINE_CLIENT_FPS:-$FALLBACK_FPS}"
 FPS_MHZ=$(( FPS * 1000 ))            # kscreen custom modes want millihertz
 log "client requested ${W}x${H}@${FPS} (DISABLE_PHYSICAL=$DISABLE_PHYSICAL)"
 
+# --- stop the watchdog of a previous stream -------------------------------------
+stop_watchdog() {
+  local pid
+  pid="$(cat "$STATE/watchdog.pid" 2>/dev/null)"
+  rm -f "$STATE/watchdog.pid"
+  [ -n "$pid" ] && grep -qa 'watchdog\.sh' "/proc/$pid/cmdline" 2>/dev/null && kill "$pid" 2>/dev/null
+}
+stop_watchdog
+
 # --- record physical outputs that are enabled right now (for teardown) ---------
+# If no physical output is on, an earlier stream never got cleaned up: keep its
+# record, or we'd forget which monitors to bring back.
 snap="$(kso)"
-awk '/^Output:/{name=$3} /enabled/{print name}' <<<"$snap" | sort -u >"$STATE/enabled_before"
-# record the true primary (the output flagged "priority 1") so we can restore it
-awk '/^Output:/{name=$3} /priority 1$/{print name; exit}' <<<"$snap" >"$STATE/primary_before"
+physical="$(awk '/^Output:/{name=$3} /enabled/{print name}' <<<"$snap" | sort -u | grep -vx "$VMOUT")"
+if [ -n "$physical" ]; then
+  echo "$physical" >"$STATE/enabled_before"
+  # record the true primary (the output flagged "priority 1") so we can restore it;
+  # if that's a leftover virtual output, the earlier record is the right one
+  primary="$(awk '/^Output:/{name=$3} /priority 1$/{print name; exit}' <<<"$snap")"
+  [ -n "$primary" ] && [ "$primary" != "$VMOUT" ] && echo "$primary" >"$STATE/primary_before"
+else
+  log "no physical output is on; keeping the previously recorded monitors"
+  touch "$STATE/enabled_before"
+fi
 log "enabled before: $(tr '\n' ' ' <"$STATE/enabled_before")"
 log "primary before: $(cat "$STATE/primary_before" 2>/dev/null)"
 
@@ -89,7 +109,9 @@ for _ in $(seq 1 40); do
 done
 
 if [ -z "$NEWOUT" ]; then
-  log "ERROR: virtual output never appeared; NOT touching physical monitors (failsafe)"
+  log "ERROR: virtual output never appeared; NOT disabling physical monitors (failsafe)"
+  # they may still be off from an earlier stream that was never cleaned up
+  [ -z "$physical" ] && "$HOOKDIR/stream-end.sh"
   exit 0    # exit 0 so we never kill the stream, we just skip the display switch
 fi
 echo "$NEWOUT" >"$STATE/vm.output"
@@ -145,6 +167,22 @@ if [ "$DISABLE_PHYSICAL" = "true" ]; then
   fi
 else
   log "coexist mode: leaving physical monitors on"
+fi
+
+# --- watch for streams that die without running stream-end.sh ------------------
+if [ "$WATCHDOG_TIMEOUT" -gt 0 ] 2>/dev/null && [ -x "$HOOKDIR/watchdog.sh" ]; then
+  # find the Sunshine process that launched us
+  sunpid=""; p=$PPID
+  while [ "${p:-0}" -gt 1 ]; do
+    case "$(cat "/proc/$p/comm" 2>/dev/null)" in sunshine*) sunpid=$p; break ;; esac
+    p="$(awk '/^PPid:/{print $2}' "/proc/$p/status" 2>/dev/null)"
+  done
+  # Use a separate systemd unit: stopping Sunshine's service kills its children.
+  systemd-run --user --collect --quiet \
+    --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
+    "$HOOKDIR/watchdog.sh" $sunpid >>"$LOG" 2>&1 </dev/null \
+    || { log "systemd-run failed; starting watchdog directly"
+         setsid "$HOOKDIR/watchdog.sh" $sunpid >>"$LOG" 2>&1 </dev/null & }
 fi
 
 log "done"

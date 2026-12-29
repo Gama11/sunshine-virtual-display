@@ -4,6 +4,9 @@
 # Restores the physical monitors and tears down the virtual monitor created by
 # stream-start.sh. Safe to run even if start failed partway (it only acts on
 # recorded state).
+#
+#   --keep-virtual   only bring the monitors back; leave the virtual monitor (and
+#                    so the session) alive. Used by watchdog.sh.
 
 set -uo pipefail
 
@@ -14,6 +17,8 @@ CONF="$HOOKDIR/sunveil.conf"
 
 VM_NAME="sunshine-vm"
 FIX_WINDOWS=true
+KEEP_VIRTUAL=false
+[ "${1:-}" = "--keep-virtual" ] && KEEP_VIRTUAL=true
 # shellcheck source=/dev/null
 [ -f "$CONF" ] && source "$CONF"
 
@@ -22,25 +27,42 @@ log() { echo "[$(date '+%F %T')] end:   $*" >>"$LOG"; }
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"   # for runs from SSH or a text console
+mkdir -p "$STATE"
+
+# --- stop the watchdog (unless it called us) -------------------------------------
+stop_watchdog() {
+  local pid
+  pid="$(cat "$STATE/watchdog.pid" 2>/dev/null)"
+  rm -f "$STATE/watchdog.pid"
+  [ -n "$pid" ] && grep -qa 'watchdog\.sh' "/proc/$pid/cmdline" 2>/dev/null && kill "$pid" 2>/dev/null
+}
+[ -n "${SUNVEIL_FROM_WATCHDOG:-}" ] || stop_watchdog
 
 # --- re-enable every output that was on before the stream ----------------------
-if [ -f "$STATE/enabled_before" ]; then
-  enable_args=()
-  while read -r name; do
-    [ -z "$name" ] && continue
-    enable_args+=("output.$name.enable")
-  done <"$STATE/enabled_before"
-  if [ "${#enable_args[@]}" -gt 0 ]; then
-    kscreen-doctor "${enable_args[@]}" >>"$LOG" 2>&1 \
-      && log "re-enabled: ${enable_args[*]}" \
-      || log "WARN: failed to re-enable some outputs"
-  fi
+VMOUT="Virtual-$VM_NAME"
+outputs="$(grep -vx "$VMOUT" "$STATE/enabled_before" 2>/dev/null | grep .)"
+if [ -z "$outputs" ]; then
+  log "WARN: no recorded monitors; enabling every connected one"
+  outputs="$(kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' \
+    | awk '/^Output:/{print $3}' | grep -v '^Virtual-')"
+fi
+enable_args=()
+while read -r name; do
+  [ -n "$name" ] && enable_args+=("output.$name.enable")
+done <<<"$outputs"
+if [ "${#enable_args[@]}" -gt 0 ]; then
+  kscreen-doctor "${enable_args[@]}" >>"$LOG" 2>&1 \
+    && log "re-enabled: ${enable_args[*]}" \
+    || log "WARN: failed to re-enable some outputs"
 else
-  log "WARN: no enabled_before state; leaving displays as-is"
+  log "WARN: found no monitors to enable"
 fi
 
 # --- kill the virtual monitor --------------------------------------------------
-if [ -f "$STATE/vm.pid" ]; then
+if $KEEP_VIRTUAL; then
+  log "keeping the virtual monitor"
+elif [ -f "$STATE/vm.pid" ]; then
   VMPID="$(cat "$STATE/vm.pid")"
   if kill "$VMPID" 2>/dev/null; then
     log "killed krfb-virtualmonitor pid=$VMPID"
@@ -56,7 +78,7 @@ fi
 PRIMARY=""
 [ -f "$STATE/primary_before" ] && PRIMARY="$(cat "$STATE/primary_before")"
 # fallback: first previously-enabled output if primary wasn't recorded
-[ -z "$PRIMARY" ] && [ -f "$STATE/enabled_before" ] && PRIMARY="$(head -n1 "$STATE/enabled_before")"
+{ [ -z "$PRIMARY" ] || [ "$PRIMARY" = "$VMOUT" ]; } && PRIMARY="$(head -n1 <<<"$outputs")"
 if [ -n "$PRIMARY" ]; then
   kscreen-doctor "output.$PRIMARY.primary" >>"$LOG" 2>&1 \
     && log "restored primary to $PRIMARY" \
@@ -71,7 +93,7 @@ fix_windows() {
   local plugin="sunveil-fix-windows" dest="org.kde.KWin" pass out id
   for pass in 1 2 3; do
     sleep 2
-    [ -f "$STATE/vm.pid" ] && { log "new stream started; skipping window fix"; return; }
+    ! $KEEP_VIRTUAL && [ -f "$STATE/vm.pid" ] && { log "new stream started; skipping window fix"; return; }
     gdbus call --session --dest "$dest" --object-path /Scripting \
       --method org.kde.kwin.Scripting.unloadScript "$plugin" >/dev/null 2>&1
     out="$(gdbus call --session --dest "$dest" --object-path /Scripting \
